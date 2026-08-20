@@ -1,36 +1,57 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import ProductList from '../components/ProductList';
+
+const PRODUCTS_ENDPOINT = 'http://localhost:5000/api/products';
 
 const ProductsPage = () => {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
-  // BUG 3: Double fetch on mount
   useEffect(() => {
+    const controller = new AbortController();
+    let isMounted = true;
+
     const fetchProducts = async () => {
-      console.log('Fetching products from API...');
       setLoading(true);
+      setError(null);
+
       try {
-        const response = await axios.get('http://localhost:5000/api/products');
-        // BUG 4: Large object in state
-        setProducts(response.data);
-        setLoading(false);
-      } catch (err) {
-        console.error('Fetch error:', err);
-        setError('Failed to fetch products');
-        setLoading(false);
+        const response = await axios.get(PRODUCTS_ENDPOINT, {
+          signal: controller.signal,
+        });
+
+        if (isMounted) {
+          setProducts(response.data);
+          setLoading(false);
+        }
+      } catch (requestError) {
+        if (requestError.name === 'CanceledError' || requestError.name === 'AbortError') {
+          return;
+        }
+
+        console.error('Fetch error:', requestError);
+        if (isMounted) {
+          setError('Failed to fetch products');
+          setLoading(false);
+        }
       }
     };
 
     fetchProducts();
+
+    return () => {
+      isMounted = false;
+      controller.abort();
+    };
   }, []);
 
-  const handleDelete = (id) => {
-    // BUG 5: Unstable callback reference
-    setProducts(products.filter(p => p.id !== id));
-  };
+  const handleDelete = useCallback((id) => {
+    setProducts((currentProducts) =>
+      currentProducts.filter((product) => product.id !== id),
+    );
+  }, []);
 
   return (
     <div className="space-y-8">
@@ -45,16 +66,17 @@ const ProductsPage = () => {
           <p className="text-slate-400 font-bold animate-pulse text-sm">LOADING CATALOG...</p>
         </div>
       ) : (
-        <ProductList 
-          products={products} 
-          onDelete={handleDelete} 
+        <ProductList
+          products={products}
+          onDelete={handleDelete}
         />
       )}
 
       {error && (
         <div className="bg-red-50 border-2 border-red-100 rounded-2xl p-6 text-center">
           <p className="text-red-700 font-bold mb-4">{error}</p>
-          <button 
+          <button
+            type="button"
             onClick={() => window.location.reload()}
             className="px-6 py-2 bg-red-600 text-white font-bold rounded-lg"
           >
